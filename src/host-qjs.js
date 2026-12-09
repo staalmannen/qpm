@@ -11,12 +11,14 @@
 //   - redirects are not followed (curl runs without -L), so a 3xx comes
 //     back as a status, which fetchJSON/fetchBytes report as an error.
 //
-// Not provided yet: hash and extractTarGz, which `install` needs. Without
-// them assertInstallerHost refuses with a clear message, while `info` and
-// `resolve`, which need only HTTP and files, work.
+// hash and extractTarGz are pure JS (sha.js, inflate.js, tar-core.js),
+// since QuickJS has neither a crypto module nor zlib.
 
 import * as std from "std";
 import * as os from "os";
+import { hashBytes } from "./sha.js";
+import { gunzip } from "./inflate.js";
+import { parseTar } from "./tar-core.js";
 
 function fail(what, path, errno) {
   const e = new Error(what + " " + path + ": " + std.strerror(errno));
@@ -158,6 +160,27 @@ export function createQjsHost() {
       const [dir, err] = os.getcwd();
       if (err !== 0) throw fail("getcwd", ".", err);
       return dir;
+    },
+
+    async hash(algo, data) {
+      return hashBytes(algo, data);
+    },
+
+    async extractTarGz(data, destination) {
+      // parseTar has already refused absolute paths, ".." and links, so
+      // every entry path is relative and stays under destination.
+      const entries = parseTar(gunzip(data), { stripPackagePrefix: true });
+      await host.mkdirp(destination);
+      for (const entry of entries) {
+        const dest = host.pathJoin(destination, entry.path);
+        if (entry.type === "dir") {
+          await host.mkdirp(dest);
+        } else {
+          const slash = dest.lastIndexOf("/");
+          if (slash > 0) await host.mkdirp(dest.slice(0, slash));
+          await host.writeBytes(dest, entry.data);
+        }
+      }
     }
   };
   return host;

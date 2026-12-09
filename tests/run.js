@@ -301,6 +301,52 @@ try {
   try { parseTar(archive.subarray(0, 2048 + 100)); } catch (_) { truncated = true; }
   truth(truncated, "tar: truncated entry throws");
 
+  // ========== hashes (pure JS; QuickJS has no crypto module) ==========
+  const { hashBytes } = await import("../src/sha.js");
+  const abc = encodeUtf8Pure("abc");
+  const two = encodeUtf8Pure("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq");
+  equal(toHex(hashBytes("sha1", abc)), "a9993e364706816aba3e25717850c26c9cd0d89d", "sha1 abc");
+  equal(toHex(hashBytes("sha1", new Uint8Array(0))), "da39a3ee5e6b4b0d3255bfef95601890afd80709", "sha1 empty");
+  equal(toHex(hashBytes("sha256", abc)), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "sha256 abc");
+  equal(toHex(hashBytes("sha256", two)), "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1", "sha256 two blocks");
+  equal(toHex(hashBytes("sha384", abc)), "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7", "sha384 abc");
+  equal(toHex(hashBytes("sha512", abc)), "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f", "sha512 abc");
+  equal(toHex(hashBytes("sha512", new Uint8Array(0))), "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e", "sha512 empty");
+  // 112 bytes: the padding needs a second 128-byte block exactly here
+  equal(toHex(hashBytes("sha512", new Uint8Array(112).fill(0x61))).slice(0, 16), "c01d080efd492776", "sha512 112 bytes");
+  let badAlgo = false;
+  try { hashBytes("md5", abc); } catch (_) { badAlgo = true; }
+  truth(badAlgo, "unsupported hash algorithm throws");
+
+  // ========== gunzip (pure JS; QuickJS has no zlib) ==========
+  const { gunzip } = await import("../src/inflate.js");
+  const { GZIP_CASES } = await import("./gzip-fixtures.js");
+  for (const [label, b64, len, sum] of GZIP_CASES) {
+    let got = null;
+    try { got = gunzip(fromBase64(b64)); } catch (e) { failures.push("gunzip " + label + ": " + e.message); assertions++; continue; }
+    equal(got.length, len, "gunzip " + label + " length");
+    equal(toHex(hashBytes("sha256", got)), sum, "gunzip " + label + " content");
+  }
+  const goodGz = fromBase64(GZIP_CASES[0][1]);
+  const flipped = goodGz.slice(); flipped[flipped.length - 6] ^= 1;   // inside the CRC
+  let crcCaught = false;
+  try { gunzip(flipped); } catch (_) { crcCaught = true; }
+  truth(crcCaught, "gunzip: CRC mismatch throws");
+  let cutCaught = false;
+  try { gunzip(goodGz.subarray(0, goodGz.length - 20)); } catch (_) { cutCaught = true; }
+  truth(cutCaught, "gunzip: truncated stream throws");
+  let notGz = false;
+  try { gunzip(abc); } catch (_) { notGz = true; }
+  truth(notGz, "gunzip: non-gzip input throws");
+
+  // integrity end to end, with a hash-only host
+  const { verifyIntegrity } = await import("../src/integrity.js");
+  const hashHost = { hash: async (a, d) => hashBytes(a, d) };
+  const sri512 = "sha512-" + toBase64(hashBytes("sha512", goodGz));
+  truth(await verifyIntegrity(hashHost, goodGz, sri512), "verifyIntegrity sha512 accepts");
+  falsy(await verifyIntegrity(hashHost, flipped, sri512), "verifyIntegrity sha512 rejects changed bytes");
+  truth(await verifyIntegrity(hashHost, goodGz, toHex(hashBytes("sha1", goodGz))), "verifyIntegrity legacy shasum");
+
   // ========== placement (nested on version conflict) ==========
   const { planPlacement, nameToSegments, joinRel } = await import("../src/placement.js");
   equal(joinRel(...nameToSegments("left-pad")), "node_modules/left-pad", "nameToSegments unscoped");

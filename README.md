@@ -48,12 +48,16 @@ modules (`src/host-qjs.js`):
 ```sh
 qjs --std -m bin/qpm-qjs.js info left-pad '^1.2.0'
 qjs --std -m bin/qpm-qjs.js resolve --dir /path/to/project
+qjs --std -m bin/qpm-qjs.js install --dir /path/to/project
 ```
 
 HTTP there is `std.urlGet`, which runs the `curl` command, so `curl` must be
-on `PATH` and able to reach `https://registry.npmjs.org`. `install` is not
-available on QuickJS yet: it needs SHA-512 and gunzip, which the QuickJS host
-does not provide, and it says so (`host adapter missing function: hash`).
+on `PATH` and able to reach `https://registry.npmjs.org`. QuickJS has no
+crypto module and no zlib, so `install` uses pure-JS replacements:
+`src/sha.js` (SHA-1/256/384/512, no BigInt) and `src/inflate.js` (DEFLATE
+and gzip, with the CRC-32 and length trailer checked). An install under
+qjs produces the same `node_modules` tree and the same `package-lock.json`
+as one under Node.
 
 I/O stays behind the host adapter so the same core can run on Node (dev) or on
 QuickJS with a small POSIX/C layer (libcurl, zlib, etc.). See [DESIGN.md](DESIGN.md).
@@ -118,14 +122,15 @@ A successful run prints a summary similar to:
 ```text
 qpm core tests
 ---------------
-All tests passed (180 assertions).
+All tests passed (205 assertions).
 ```
 
 The same file runs unchanged under Node
 (`node --input-type=module -e 'import("./tests/run.js")'`). Nothing it
 imports may use Node built-ins or `TextEncoder`/`TextDecoder`/`URL`, which
-QuickJS does not have: tar parsing is in `src/tar-core.js` (gunzip and the
-writes stay in the host), UTF-8 in `src/utf8.js`, and argument parsing in
+QuickJS does not have: tar parsing is in `src/tar-core.js`, hashing in
+`src/sha.js` and gunzip in `src/inflate.js` (checked against fixtures
+made by Node's zlib, `tests/gzip-fixtures.js`), UTF-8 in `src/utf8.js`, and argument parsing in
 `src/args.js` so that testing it does not load the Node host.
 
 If an assertion fails, the runner prints a failure count and re-throws the
