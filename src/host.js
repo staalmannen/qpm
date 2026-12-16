@@ -90,6 +90,14 @@ export function assertInstallerHost(host) {
  * @param {object} [options]
  * @returns {Promise<object>}
  */
+// A status must be a number from 200 to 299.  Written as a positive test
+// on purpose: `status < 200 || status >= 300' is false for undefined, so
+// a response with no status at all passed as a success and its empty body
+// reached JSON.parse.
+function okStatus(status) {
+  return typeof status === "number" && status >= 200 && status < 300;
+}
+
 export async function fetchJSON(host, url, options) {
   assertHost(host);
   const headers = Object.assign(
@@ -97,7 +105,7 @@ export async function fetchJSON(host, url, options) {
     options && options.headers
   );
   const res = await host.httpGet(url, { headers });
-  if (res.status < 200 || res.status >= 300) {
+  if (!okStatus(res.status)) {
     throw new Error("HTTP " + res.status + " for " + url);
   }
   const text = typeof res.body === "string"
@@ -117,7 +125,7 @@ export async function fetchBytes(host, url) {
   const res = await host.httpGet(url, {
     headers: { "User-Agent": "qpm/0.0", Accept: "*/*" }
   });
-  if (res.status < 200 || res.status >= 300) {
+  if (!okStatus(res.status)) {
     throw new Error("HTTP " + res.status + " for " + url);
   }
   if (typeof res.body === "string") {

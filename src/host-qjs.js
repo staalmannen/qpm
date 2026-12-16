@@ -68,6 +68,13 @@ export function createQjsHost() {
   const host = {
     async httpGet(url) {
       const r = std.urlGet(url, { binary: true, full: true });
+      // urlGet sets status only once it has parsed curl's header block,
+      // so no status means curl printed nothing usable: not on $path,
+      // no network, or a popen that ran no shell.
+      if (typeof r.status !== "number") {
+        throw new Error("no HTTP response for " + url +
+          " (curl printed nothing: is curl on the path, and can it reach the host?)");
+      }
       const body = r.response ? new Uint8Array(r.response) : new Uint8Array(0);
       return {
         status: r.status,
