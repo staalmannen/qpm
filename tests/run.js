@@ -207,6 +207,14 @@ try {
       };
     }
   };
+  // A response with no status must be an error, not a success with an
+  // empty body (which reached JSON.parse as "Unexpected end of JSON input").
+  for (const st of [undefined, 0, 199, 300, 404, "200"]) {
+    const noStatusHost = { ...mockHost, async httpGet(url) { return { status: st, url, headers: {}, body: "" }; } };
+    let msg = "";
+    try { await makeFetchPackument(noStatusHost)("left-pad"); } catch (e) { msg = String(e.message); }
+    truth(msg.indexOf("HTTP " + String(st)) === 0, "fetch rejects status " + JSON.stringify(st === undefined ? "undefined" : st));
+  }
   const fp = makeFetchPackument(recordingHost);
   const doc = await fp("left-pad");
   equal(doc.name, "left-pad", "makeFetchPackument returns packument");

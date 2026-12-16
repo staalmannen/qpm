@@ -51,6 +51,22 @@ qjs --std -m bin/qpm-qjs.js resolve --dir /path/to/project
 qjs --std -m bin/qpm-qjs.js install --dir /path/to/project
 ```
 
+On Plan 9, `bin/qpm` is an rc wrapper for the same command, which finds
+the qpm tree from its own path (or from `$QPMROOT`):
+
+```sh
+bin/qpm install --dir /path/to/project
+```
+
+`scripts/qpm-ladder` (also rc) checks a machine in nine rungs, from "qjs
+prints" through curl, `std.popen`, the test suite, `info`, a one-package
+and a nested install, a repeat install and the wrapper. Every rung runs
+and prints PASS or FAIL; the first FAIL is the one to read:
+
+```sh
+rc scripts/qpm-ladder
+```
+
 HTTP there is `std.urlGet`, which runs the `curl` command, so `curl` must be
 on `PATH` and able to reach `https://registry.npmjs.org`. QuickJS has no
 crypto module and no zlib, so `install` uses pure-JS replacements:
@@ -122,7 +138,7 @@ A successful run prints a summary similar to:
 ```text
 qpm core tests
 ---------------
-All tests passed (205 assertions).
+All tests passed (211 assertions).
 ```
 
 The same file runs unchanged under Node
