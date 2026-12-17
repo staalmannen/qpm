@@ -58,9 +58,9 @@ the qpm tree from its own path (or from `$QPMROOT`):
 bin/qpm install --dir /path/to/project
 ```
 
-`scripts/qpm-ladder` (also rc) checks a machine in nine rungs, from "qjs
+`scripts/qpm-ladder` (also rc) checks a machine in eleven rungs, from "qjs
 prints" through curl, `std.popen`, the test suite, `info`, a one-package
-and a nested install, a repeat install and the wrapper. Every rung runs
+and a nested install, a repeat install, the wrapper, and the Node layer. Every rung runs
 and prints PASS or FAIL; the first FAIL is the one to read:
 
 ```sh
@@ -74,6 +74,35 @@ crypto module and no zlib, so `install` uses pure-JS replacements:
 and gzip, with the CRC-32 and length trailer checked). An install under
 qjs produces the same `node_modules` tree and the same `package-lock.json`
 as one under Node.
+
+## Running what you install: the Node layer
+
+`node/` is a small Node.js layer for QuickJS, so that CommonJS packages
+installed by qpm can be `require()`d and run:
+
+```sh
+qjs --std -m bin/node-qjs.js app.js args...
+qjs --std -m bin/node-qjs.js -e 'console.log(require("lodash").chunk([1,2,3], 2))'
+```
+
+It provides `require` (Node's resolution: `main`, `node_modules`, and
+`exports` with conditions, subpaths and patterns), `process`, `Buffer`,
+`console`, timers, and the built-ins `path`, `fs` (sync, plus callback and
+promise forms of the same calls), `util`, `events`, `assert`, `os`, `tty`,
+`child_process` (the `*Sync` forms), `crypto` (hashes and random bytes),
+`zlib` (decompression only), `string_decoder`, `url` (file URLs), `timers`
+and `module`. Asking for anything else -- `stream`, `http`, `net`,
+`readline`, `worker_threads` and so on -- throws a clear "not available"
+error rather than half-working.
+
+Measured against real Node with the same script: lodash, semver, yargs,
+commander, js-yaml, moment, dayjs, chalk, debug, uuid, ms, minimist,
+underscore, ini and others give identical output; fast-glob stops at
+`stream`. `tests/node-fixture` is the offline check: its `expected.txt`
+was printed by real Node, and the layer must print the same.
+
+Not a Node replacement: no ES-module packages through `require`, no
+network, no streams, and `process.platform` is `plan9` on Plan 9.
 
 I/O stays behind the host adapter so the same core can run on Node (dev) or on
 QuickJS with a small POSIX/C layer (libcurl, zlib, etc.). See [DESIGN.md](DESIGN.md).
@@ -138,7 +167,7 @@ A successful run prints a summary similar to:
 ```text
 qpm core tests
 ---------------
-All tests passed (211 assertions).
+All tests passed (246 assertions).
 ```
 
 The same file runs unchanged under Node

@@ -4,7 +4,7 @@
 #	rc scripts/qpm-ladder
 #	rc scripts/qpm-ladder >/tmp/qpm-ladder.out >[2=1]
 #
-# Nine rungs, cheapest first; each prints PASS or FAIL and the run goes
+# Eleven rungs, cheapest first; each prints PASS or FAIL and the run goes
 # on, so one failure does not hide the rungs after it.  The useful
 # answer is the FIRST failure: every rung needs the ones above it, so a
 # later failure under an earlier one says nothing new.
@@ -19,6 +19,9 @@
 #   7  a nested install: chalk@4.1.2 brings 5 dependencies, 6 in all
 #   8  a second install over the first leaves the same tree and lockfile
 #   9  the bin/qpm wrapper finds the tree from its own path
+#  10  the Node layer runs tests/node-fixture/app.js and prints exactly
+#      what real Node printed (expected.txt): require, exports, cycles
+#  11  the Node layer require()s packages that rung 7 installed
 #
 # Network rungs (2, 5-9) need https://registry.npmjs.org.  Everything is
 # written under /tmp/qpm-ladder.$pid; nothing in the qpm tree changes.
@@ -138,7 +141,24 @@ if(~ $got is-number@7.0.0) r=yes
 verdict 9 'want is-number@7.0.0 first, got '^$"got
 
 echo
-echo 'qpm-ladder: passed '^$#passed^' of 9'
+echo '--- 10: Node layer: the fixture against real Node'
+qjs --std -m $root/bin/node-qjs.js $root/tests/node-fixture/app.js a b >$tmp/out >[2=1]
+r=no
+if(cmp -s $tmp/out $root/tests/node-fixture/expected.txt) r=yes
+if(~ $r no) diff $root/tests/node-fixture/expected.txt $tmp/out
+verdict 10 'output differs from expected.txt'
+
+echo
+echo '--- 11: Node layer: require an installed package'
+rm -f $tmp/out
+echo 'var c = require("chalk"); var fs = require("fs"); console.log(typeof c.red + " " + fs.existsSync(__filename))' >$tmp/p7/t.js
+got=`{qjs --std -m $root/bin/node-qjs.js $tmp/p7/t.js >[2]$tmp/out}
+r=no
+if(~ $"got 'function true') r=yes
+verdict 11 'want function true, got '^$"got
+
+echo
+echo 'qpm-ladder: passed '^$#passed^' of 11'
 if(~ $#failed 0) echo 'qpm-ladder: COMPLETE, every rung passed'
 if(! ~ $#failed 0) echo 'qpm-ladder: first failure is rung '^$failed(1)^'; read that one first'
 rm -rf $tmp
