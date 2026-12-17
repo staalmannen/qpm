@@ -435,6 +435,112 @@ try {
   truth(prefV3.has("parent-a"), "fixture v3 has parent-a");
   truth(fixV3.packages["node_modules/parent-b/node_modules/shared"].version === "2.0.0", "fixture v3 nested shared@2");
 
+  // ========== install <pkg>: spec parsing and package.json edits ==========
+  const { parsePackageSpec, chooseVersion, addToManifest } = await import("../src/add.js");
+  const ps = (x) => { const r = parsePackageSpec(x); return r.name + " " + r.range; };
+  equal(ps("lodash"), "lodash latest", "spec: bare name means latest");
+  equal(ps("lodash@4"), "lodash 4", "spec: name@range");
+  equal(ps("@scope/pkg"), "@scope/pkg latest", "spec: scoped, no range");
+  equal(ps("@scope/pkg@^1.2.0"), "@scope/pkg ^1.2.0", "spec: scoped with range");
+  let badSpec = false;
+  try { parsePackageSpec("../evil"); } catch (_) { badSpec = true; }
+  truth(badSpec, "spec: invalid name rejected");
+  const pk = { "dist-tags": { latest: "2.0.0", next: "3.0.0-rc.1" },
+    versions: { "1.0.0": {}, "1.5.0": {}, "2.0.0": {}, "3.0.0-rc.1": {} } };
+  const cv = (r) => { const x = chooseVersion(pk, r); return x.version + " " + x.saved; };
+  equal(cv("latest"), "2.0.0 ^2.0.0", "choose: latest records ^version");
+  equal(cv("next"), "3.0.0-rc.1 ^3.0.0-rc.1", "choose: any dist-tag");
+  equal(cv("1.0.0"), "1.0.0 ^1.0.0", "choose: exact version records ^version");
+  equal(cv("^1.0.0"), "1.5.0 ^1.0.0", "choose: a range is recorded as typed");
+  const m2 = addToManifest({ name: "x", dependencies: { zed: "1", alpha: "2" }, devDependencies: { mid: "3" } },
+    [{ name: "mid", saved: "^4.0.0" }, { name: "beta", saved: "^1.0.0" }], "dependencies");
+  equal(Object.keys(m2.dependencies).join(","), "alpha,beta,mid,zed", "add: dependencies sorted");
+  equal(m2.dependencies.mid, "^4.0.0", "add: moved from devDependencies");
+  equal(Object.keys(m2.devDependencies).length, 0, "add: removed from the other section");
+  equal(m2.name, "x", "add: other fields kept");
+  const { parseArgs: pa2 } = await import("../src/args.js");
+  truth(pa2(["install", "-D", "x"]).flags.saveDev, "args: -D");
+  let globalRefused = false;
+  try { pa2(["install", "-g", "x"]); } catch (_) { globalRefused = true; }
+  truth(globalRefused, "args: -g refused");
+
+  // ========== Node layer: the pure parts (node/) ==========
+  const npath = await import("../node/lib/path.js");
+  equal(npath.join("/a/b", "../c", "./d"), "/a/c/d", "node path.join");
+  equal(npath.dirname("a//b/"), "a/", "node path.dirname keeps repeated slashes, as Node does");
+  equal(npath.relative("/a/b/c", "/a/d"), "../../d", "node path.relative");
+  equal(npath.extname(".bashrc"), "", "node path.extname dotfile");
+  equal(npath.basename("/x/y.txt", ".txt"), "y", "node path.basename ext");
+  equal(npath.normalize("a/b/../../.."), "..", "node path.normalize above root");
+
+  const { resolveModule, resolveExports, splitSpecifier } = await import("../node/resolve.js");
+  const tree = {
+    "/p/app.js": "", "/p/lib/x.js": "", "/p/lib/y/index.json": "{}",
+    "/p/node_modules/m/package.json": '{"main":"main.js"}', "/p/node_modules/m/main.js": "",
+    "/p/node_modules/e/package.json": '{"exports":{".":{"require":"./c.js","import":"./m.mjs"},"./s/*":"./s-*.js"}}',
+    "/p/node_modules/e/c.js": "", "/p/node_modules/e/s-k.js": "",
+    "/node_modules/top/index.js": ""
+  };
+  const dirs = new Set();
+  for (const f of Object.keys(tree)) { let d = f; while ((d = d.slice(0, d.lastIndexOf("/"))) !== "") dirs.add(d); }
+  const memfs = { isFile: (x) => x in tree, isDir: (x) => dirs.has(x), readText: (x) => (x in tree ? tree[x] : null) };
+  equal(resolveModule(memfs, "./lib/x", "/p"), "/p/lib/x.js", "resolve relative + .js");
+  equal(resolveModule(memfs, "./lib/y", "/p"), "/p/lib/y/index.json", "resolve directory index.json");
+  equal(resolveModule(memfs, "m", "/p/lib"), "/p/node_modules/m/main.js", "resolve walks up to node_modules, uses main");
+  equal(resolveModule(memfs, "e", "/p"), "/p/node_modules/e/c.js", "resolve exports: require condition");
+  equal(resolveModule(memfs, "e/s/k", "/p"), "/p/node_modules/e/s-k.js", "resolve exports: pattern");
+  equal(resolveModule(memfs, "top", "/p/lib"), "/node_modules/top/index.js", "resolve reaches /node_modules");
+  let nf = "";
+  try { resolveModule(memfs, "e/c.js", "/p"); } catch (err) { nf = err.code; }
+  equal(nf, "ERR_PACKAGE_PATH_NOT_EXPORTED", "resolve exports blocks unlisted subpath");
+  nf = "";
+  try { resolveModule(memfs, "nope", "/p"); } catch (err) { nf = err.code; }
+  equal(nf, "MODULE_NOT_FOUND", "resolve missing package");
+  equal(resolveExports("./only.js", "."), "./only.js", "exports string means '.'");
+  equal(resolveExports({ require: "./r.js", default: "./d.js" }, "."), "./r.js", "exports condition object means '.'");
+  equal(splitSpecifier("@s/p/a/b").name + " " + splitSpecifier("@s/p/a/b").subpath, "@s/p ./a/b", "split scoped specifier");
+
+  const nutil = await import("../node/lib/util.js");
+  equal(nutil.format("%s:%d:%i:%j %%", "s", "4.5", "7.9", { a: 1 }), "s:4.5:7:{\"a\":1} %", "node util.format");
+  equal(nutil.format("a", 1, { b: 2 }), "a 1 { b: 2 }", "node util.format extra args");
+  equal(nutil.inspect({ a: [1, "x"], b: null }), "{ a: [ 1, 'x' ], b: null }", "node util.inspect");
+  truth(nutil.isDeepStrictEqual({ a: [1, { b: 2 }] }, { a: [1, { b: 2 }] }), "node util.isDeepStrictEqual equal");
+  falsy(nutil.isDeepStrictEqual({ a: 1 }, { a: "1" }), "node util.isDeepStrictEqual strict");
+
+  const { Buffer: NB } = await import("../node/lib/buffer.js");
+  equal(NB.from("h\u00e9llo").toString("base64"), "aMOpbGxv", "node Buffer base64");
+  equal(NB.from("aMOpbGxv", "base64").toString(), "h\u00e9llo", "node Buffer from base64");
+  equal(NB.from("ff00", "hex").toString("hex"), "ff00", "node Buffer hex");
+  equal(NB.from("abc").toString("base64url"), "YWJj", "node Buffer base64url");
+  equal(NB.concat([NB.from("ab"), NB.from("cd")]).toString(), "abcd", "node Buffer.concat");
+  equal(NB.from("hello").subarray(1, 3).toString(), "el", "node Buffer subarray stays a Buffer");
+  truth(NB.isBuffer(NB.from("x").slice(0)), "node Buffer slice is a Buffer");
+  equal(NB.byteLength("\u20ac"), 3, "node Buffer.byteLength utf8");
+
+  const NEE = (await import("../node/lib/events.js")).default;
+  const em = new NEE();
+  let seen = [];
+  em.on("x", (v) => seen.push("on" + v));
+  em.once("x", (v) => seen.push("once" + v));
+  em.emit("x", 1); em.emit("x", 2);
+  equal(seen.join(","), "on1,once1,on2", "node EventEmitter on/once");
+  let unhandled = false;
+  try { em.emit("error", new Error("e")); } catch (_) { unhandled = true; }
+  truth(unhandled, "node EventEmitter unhandled error throws");
+
+  const nassert = (await import("../node/lib/assert.js")).default;
+  let ae = null;
+  try { nassert.deepStrictEqual({ a: 1 }, { a: 2 }); } catch (err) { ae = err; }
+  truth(ae && ae.code === "ERR_ASSERTION", "node assert.deepStrictEqual fails with ERR_ASSERTION");
+  let thrOk = true;
+  try { nassert.throws(() => { throw new TypeError("t"); }, TypeError); } catch (_) { thrOk = false; }
+  truth(thrOk, "node assert.throws with a class");
+
+  const { StringDecoder } = await import("../node/lib/string_decoder.js");
+  const sd = new StringDecoder("utf8");
+  const euro = NB.from("\u20ac");
+  equal(sd.write(euro.subarray(0, 2)) + "|" + sd.write(euro.subarray(2)), "|\u20ac", "node StringDecoder holds a split character");
+
   // ========== CLI arg parsing ==========
   const { parseArgs } = await import("../src/args.js");
   const cliInstall = parseArgs(["install", "--dev", "--dir", "/tmp/proj"]);
