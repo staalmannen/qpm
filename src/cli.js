@@ -9,6 +9,7 @@ import { makeFetchPackument } from "./host.js";
 import { parseLockfile, preferredVersionsFromLockfile } from "./lockfile.js";
 import { planPlacement } from "./placement.js";
 import { parseArgs } from "./args.js";
+import { parsePackageSpec, chooseVersion, addToManifest } from "./add.js";
 
 const VERSION = "0.0.1";
 
@@ -18,6 +19,7 @@ function usage() {
     "",
     "Usage:",
     "  qpm install              Install dependencies from package.json",
+    "  qpm install <pkg>[@range]...  Add packages to package.json and install",
     "  qpm info <pkg> [range]   Show package metadata from the registry",
     "  qpm resolve              Resolve dependency graph (no install)",
     "  qpm help                 Show this help",
@@ -26,6 +28,7 @@ function usage() {
     "  --dir <path>             Project directory (default: cwd)",
     "  --registry <url>         Registry base URL",
     "  --dev                    Include devDependencies on install/resolve",
+    "  -D, --save-dev           With install <pkg>: record in devDependencies",
     "  --json                   Machine-readable output where applicable"
   ].join("\n");
 }
@@ -70,7 +73,7 @@ export async function runCli(options) {
       return await cmdInfo(host, args, flags, log, err);
     }
     if (command === "install" || command === "i") {
-      return await cmdInstall(host, rootDir, flags, log, err);
+      return await cmdInstall(host, rootDir, flags, log, err, args);
     }
     if (command === "resolve") {
       return await cmdResolve(host, rootDir, flags, log, err);
@@ -115,11 +118,34 @@ async function cmdInfo(host, args, flags, log, err) {
   return 0;
 }
 
-async function cmdInstall(host, rootDir, flags, log) {
+async function cmdInstall(host, rootDir, flags, log, err, args) {
+  if (args && args.length) {
+    // npm install <pkg>...: record each in package.json, then install.
+    const manifestPath = host.pathJoin(rootDir, "package.json");
+    let manifest = {};
+    if (await host.exists(manifestPath)) {
+      manifest = JSON.parse(await host.readText(manifestPath));
+    } else {
+      await host.mkdirp(rootDir);
+      log("creating package.json");
+    }
+    const fetchPackument = makeFetchPackument(host, flags.registry || undefined);
+    const adds = [];
+    for (const spec of args) {
+      const { name, range } = parsePackageSpec(spec);
+      const { version, saved } = chooseVersion(await fetchPackument(name), range);
+      adds.push({ name, saved });
+      log("add " + name + "@" + version + " (\"" + saved + "\")");
+    }
+    const section = flags.saveDev ? "devDependencies" : "dependencies";
+    manifest = addToManifest(manifest, adds, section);
+    await host.writeText(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
+  }
   const result = await installProject(host, {
     rootDir,
     registry: flags.registry || undefined,
-    includeDev: flags.dev,
+    // -D records a devDependency, which is pointless unless it is installed
+    includeDev: flags.dev || flags.saveDev,
     log: (m) => log(m)
   });
   if (flags.json) {

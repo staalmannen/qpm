@@ -51,6 +51,12 @@ qjs --std -m bin/qpm-qjs.js resolve --dir /path/to/project
 qjs --std -m bin/qpm-qjs.js install --dir /path/to/project
 ```
 
+`install <pkg>[@range]...` adds packages the way `npm install <pkg>` does:
+each is resolved against the registry and recorded in `package.json`
+(created if missing) as `^version` for a dist-tag or exact version, or as
+the range you typed; `-D`/`--save-dev` records it under `devDependencies`
+and installs those too. `-g` is refused.
+
 On Plan 9, `bin/qpm` is an rc wrapper for the same command, which finds
 the qpm tree from its own path (or from `$QPMROOT`):
 
@@ -167,7 +173,7 @@ A successful run prints a summary similar to:
 ```text
 qpm core tests
 ---------------
-All tests passed (246 assertions).
+All tests passed (261 assertions).
 ```
 
 The same file runs unchanged under Node

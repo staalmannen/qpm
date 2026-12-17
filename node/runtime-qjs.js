@@ -293,8 +293,7 @@ const fsSync = {
     const n = os.write(fd, bytes.buffer, bytes.byteOffset, bytes.length);
     if (n < 0) throw sysError("write", undefined, -n);
     return n;
-  },
-  fstatSync(fd) { const [st, err] = os.stat ? [null, 1] : [null, 1]; throw sysError("fstat", undefined, std.Error.ENOSYS); }
+  }
 };
 
 const fsMod = Object.assign({}, fsSync);
@@ -458,7 +457,6 @@ Object.assign(process_, {
 process_.hrtime.bigint = () => BigInt(Math.floor((os.now ? os.now() : Date.now()) * 1e6));
 process_.memoryUsage.rss = () => 0;
 process_.mainModule = undefined;
-pathMod.toString = undefined;
 path.setCwdProvider(() => process_.cwd());
 
 // ---------------------------------------------------------------- os

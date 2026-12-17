@@ -435,6 +435,35 @@ try {
   truth(prefV3.has("parent-a"), "fixture v3 has parent-a");
   truth(fixV3.packages["node_modules/parent-b/node_modules/shared"].version === "2.0.0", "fixture v3 nested shared@2");
 
+  // ========== install <pkg>: spec parsing and package.json edits ==========
+  const { parsePackageSpec, chooseVersion, addToManifest } = await import("../src/add.js");
+  const ps = (x) => { const r = parsePackageSpec(x); return r.name + " " + r.range; };
+  equal(ps("lodash"), "lodash latest", "spec: bare name means latest");
+  equal(ps("lodash@4"), "lodash 4", "spec: name@range");
+  equal(ps("@scope/pkg"), "@scope/pkg latest", "spec: scoped, no range");
+  equal(ps("@scope/pkg@^1.2.0"), "@scope/pkg ^1.2.0", "spec: scoped with range");
+  let badSpec = false;
+  try { parsePackageSpec("../evil"); } catch (_) { badSpec = true; }
+  truth(badSpec, "spec: invalid name rejected");
+  const pk = { "dist-tags": { latest: "2.0.0", next: "3.0.0-rc.1" },
+    versions: { "1.0.0": {}, "1.5.0": {}, "2.0.0": {}, "3.0.0-rc.1": {} } };
+  const cv = (r) => { const x = chooseVersion(pk, r); return x.version + " " + x.saved; };
+  equal(cv("latest"), "2.0.0 ^2.0.0", "choose: latest records ^version");
+  equal(cv("next"), "3.0.0-rc.1 ^3.0.0-rc.1", "choose: any dist-tag");
+  equal(cv("1.0.0"), "1.0.0 ^1.0.0", "choose: exact version records ^version");
+  equal(cv("^1.0.0"), "1.5.0 ^1.0.0", "choose: a range is recorded as typed");
+  const m2 = addToManifest({ name: "x", dependencies: { zed: "1", alpha: "2" }, devDependencies: { mid: "3" } },
+    [{ name: "mid", saved: "^4.0.0" }, { name: "beta", saved: "^1.0.0" }], "dependencies");
+  equal(Object.keys(m2.dependencies).join(","), "alpha,beta,mid,zed", "add: dependencies sorted");
+  equal(m2.dependencies.mid, "^4.0.0", "add: moved from devDependencies");
+  equal(Object.keys(m2.devDependencies).length, 0, "add: removed from the other section");
+  equal(m2.name, "x", "add: other fields kept");
+  const { parseArgs: pa2 } = await import("../src/args.js");
+  truth(pa2(["install", "-D", "x"]).flags.saveDev, "args: -D");
+  let globalRefused = false;
+  try { pa2(["install", "-g", "x"]); } catch (_) { globalRefused = true; }
+  truth(globalRefused, "args: -g refused");
+
   // ========== Node layer: the pure parts (node/) ==========
   const npath = await import("../node/lib/path.js");
   equal(npath.join("/a/b", "../c", "./d"), "/a/c/d", "node path.join");
