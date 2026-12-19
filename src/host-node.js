@@ -9,6 +9,7 @@ import http from "node:http";
 import https from "node:https";
 import crypto from "node:crypto";
 import { URL } from "node:url";
+import { spawnSync } from "node:child_process";
 
 function request(urlString, headers, maxRedirects) {
   return new Promise((resolve, reject) => {
@@ -130,6 +131,22 @@ export function createNodeHost() {
       h.update(Buffer.from(data));
       const dig = h.digest();
       return new Uint8Array(dig.buffer, dig.byteOffset, dig.byteLength);
+    },
+
+    async runShell(command, options) {
+      const o = options || {};
+      const env = Object.assign({}, process.env, o.env || {});
+      if (o.pathPrepend && o.pathPrepend.length) {
+        env.PATH = o.pathPrepend.join(path.delimiter) +
+          (process.env.PATH ? path.delimiter + process.env.PATH : "");
+      }
+      const r = spawnSync("/bin/sh", ["-c", command], { cwd: o.cwd, env, stdio: "inherit" });
+      if (r.error) throw r.error;
+      return r.status !== null ? r.status : 128 + 1;
+    },
+
+    async makeExecutable(filePath) {
+      await fs.chmod(filePath, 0o755);
     },
 
     async extractTarGz(data, destination) {

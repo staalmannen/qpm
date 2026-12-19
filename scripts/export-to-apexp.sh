@@ -5,7 +5,8 @@
 #
 # What goes: the QuickJS entry points, src/ without its two Node-only
 # files (host-node.js, tar.js -- they import node:* and are never loaded
-# by qjs), the Node layer, the tests and the ladder.  What does not:
+# by qjs), the Node layer, shim/node (`node' inside `qpm run' scripts --
+# cp keeps its execute bit, which git records), the tests and the ladder.  What does not:
 # bin/qpm.mjs and the Node host.  sys/lib/qpm/SOURCE records the commit,
 # so the copy can always be traced back; edit qpm, never the copy, and
 # run this again.
@@ -23,7 +24,7 @@ for f in "$src"/src/*.js; do
 	case $(basename "$f") in host-node.js|tar.js) continue ;; esac
 	cp "$f" "$dst/src/"
 done
-cp -R "$src/node" "$src/tests" "$dst/"
+cp -R "$src/node" "$src/tests" "$src/shim" "$dst/"
 cp "$src/scripts/qpm-ladder" "$dst/scripts/"
 cp "$src/README.md" "$src/DESIGN.md" "$dst/"
 [ -f "$src/LICENSE" ] && cp "$src/LICENSE" "$dst/"
